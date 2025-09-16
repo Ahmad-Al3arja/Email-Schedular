@@ -14,8 +14,10 @@ class App extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final auth = ref.watch(authProvider);
+
+    print('Main.dart build - checking: ${auth.checking}, isAuthed: ${auth.isAuthed}, token: ${auth.token?.isNotEmpty ?? false}');
+
     return MaterialApp(
-      key: ValueKey(auth.isAuthed), // Force rebuild when auth state changes
       title: 'Email Scheduler Admin',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
@@ -24,12 +26,11 @@ class App extends ConsumerWidget {
         inputDecorationTheme: const InputDecorationTheme(
           border: OutlineInputBorder(),
         ),
-        cardTheme:
-            const CardThemeData(margin: EdgeInsets.symmetric(vertical: 6)),
+        cardTheme: const CardThemeData(margin: EdgeInsets.symmetric(vertical: 6)),
       ),
       home: auth.checking
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
-          : (auth.isAuthed ? const DashboardScreen() : LoginScreen()),
+          : (auth.isAuthed ? const DashboardScreen() : const LoginScreen()),
     );
   }
 }

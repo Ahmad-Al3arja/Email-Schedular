@@ -44,12 +44,35 @@ class _AttachmentListState extends ConsumerState<AttachmentList> {
                 leading: const Icon(Icons.insert_drive_file),
                 title: Text(a.fileName),
                 subtitle: Text('${a.contentType ?? 'file'} • ${(a.length/1024).toStringAsFixed(1)} KB'),
-                trailing: IconButton(
-                  icon: const Icon(Icons.delete),
-                  onPressed: () async {
-                    await ref.read(apiServiceProvider).deleteJobAttachment(widget.jobId, a.id);
-                    await _refresh();
-                  },
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      icon: const Icon(Icons.download),
+                      onPressed: () async {
+                        try {
+                          await ref.read(apiServiceProvider).downloadAttachment(
+                            widget.jobId,
+                            a.id,
+                            a.fileName
+                          );
+                        } catch (e) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('Download failed: $e')),
+                            );
+                          }
+                        }
+                      },
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.delete),
+                      onPressed: () async {
+                        await ref.read(apiServiceProvider).deleteJobAttachment(widget.jobId, a.id);
+                        await _refresh();
+                      },
+                    ),
+                  ],
                 ),
               ),
           ],

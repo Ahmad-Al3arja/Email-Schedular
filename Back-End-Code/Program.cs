@@ -46,7 +46,7 @@ var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey));
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
-        options.RequireHttpsMetadata = false; // dev only
+        options.RequireHttpsMetadata = builder.Environment.IsProduction(); // Require HTTPS in production
         options.SaveToken = true;
         options.TokenValidationParameters = new TokenValidationParameters
         {
@@ -103,8 +103,20 @@ builder.Services.AddSwaggerGen(c =>
 
 builder.Services.AddCors(options =>
 {
-    options.AddDefaultPolicy(policy =>
-        policy.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod());
+    if (builder.Environment.IsDevelopment())
+    {
+        options.AddDefaultPolicy(policy =>
+            policy.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod());
+    }
+    else
+    {
+        // Production CORS - more restrictive
+        options.AddDefaultPolicy(policy =>
+            policy.WithOrigins("https://your-domain.com", "https://www.your-domain.com") // Replace with your actual domain
+                  .AllowAnyHeader()
+                  .AllowAnyMethod()
+                  .AllowCredentials());
+    }
 });
 
 // Quartz (if you add jobs, configure them here)
@@ -134,8 +146,12 @@ using (var scope = app.Services.CreateScope())
 
 
 
-app.UseSwagger();
-app.UseSwaggerUI();
+// Only enable Swagger in development
+if (app.Environment.IsDevelopment())
+{
+    app.UseSwagger();
+    app.UseSwaggerUI();
+}
 
 app.UseCors();
 app.UseAuthentication();

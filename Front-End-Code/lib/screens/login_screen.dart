@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/auth_provider.dart';
 import 'register_screen.dart';
+import 'dashboard.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -352,10 +353,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           );
 
       if (success && mounted) {
-        // Login successful - the main.dart will handle navigation automatically
-        // Clear the form
+        // Login successful - force navigation
         _emailCtrl.clear();
         _passCtrl.clear();
+
+        // Force a rebuild of the entire app to ensure navigation
+        Navigator.of(context).pushAndRemoveUntil(
+          MaterialPageRoute(builder: (context) => const DashboardScreen()),
+          (route) => false,
+        );
       } else if (!success && mounted) {
         setState(() {
           _errorMessage = 'Invalid email or password. Please try again.';

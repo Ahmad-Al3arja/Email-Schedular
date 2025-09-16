@@ -1,9 +1,10 @@
+import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:jwt_decoder/jwt_decoder.dart';
+import 'package:flutter/foundation.dart';
 import '../core/auth_token_store.dart';
 import 'api_service.dart';
+import 'dart:html' as html show window;
 
 class AuthState {
   final bool checking; // true while loading token from storage
@@ -36,20 +37,55 @@ class AuthState {
 }
 
 final authProvider = StateNotifierProvider<AuthController, AuthState>(
-  (ref) =>
-      AuthController(), // Removed the `ref.read` since `Reader` isn't needed
+  (ref) => AuthController(),
 );
 
 class AuthController extends StateNotifier<AuthState> {
-  final FlutterSecureStorage _storage = const FlutterSecureStorage();
+  // Web-compatible storage
+  Future<void> _writeStorage(String key, String value) async {
+    if (kIsWeb) {
+      html.window.localStorage[key] = value;
+    }
+  }
+
+  Future<String?> _readStorage(String key) async {
+    if (kIsWeb) {
+      return html.window.localStorage[key];
+    }
+    return null;
+  }
+
+  Future<void> _deleteStorage(String key) async {
+    if (kIsWeb) {
+      html.window.localStorage.remove(key);
+    }
+  }
 
   AuthController() : super(const AuthState(checking: true)) {
     _bootstrap();
   }
 
+  Map<String, dynamic> _decodeJwt(String token) {
+    try {
+      final parts = token.split('.');
+      if (parts.length != 3) {
+        throw Exception('Invalid JWT token format');
+      }
+
+      // Decode the payload (second part)
+      final payload = parts[1];
+      // Add padding if needed
+      final normalized = base64Url.normalize(payload);
+      final resp = utf8.decode(base64Url.decode(normalized));
+      return json.decode(resp);
+    } catch (e) {
+      throw Exception('Failed to decode JWT: $e');
+    }
+  }
+
   List<String> _extractRolesFromToken(String token) {
     try {
-      final payload = JwtDecoder.decode(token);
+      final payload = _decodeJwt(token);
 
       // Debug: print all claims to see what's available
       print('JWT Payload keys: ${payload.keys.toList()}');
@@ -85,46 +121,81 @@ class AuthController extends StateNotifier<AuthState> {
   }
 
   Future<void> _bootstrap() async {
-    final t = await _storage.read(key: 'auth_token');
+    final t = await _readStorage('auth_token');
+    final userID = await _readStorage('userID');
+
     AuthTokenStore.token = t;
+    AuthTokenStore.userID = userID;
     AuthTokenStore.onUnauthorized = () {
       logout();
     };
 
     List<String> roles = [];
+    String? email;
+
     if (t != null && t.isNotEmpty) {
       roles = _extractRolesFromToken(t);
+      try {
+        final payload = _decodeJwt(t);
+        email = payload['email'] ?? payload['http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress'];
+      } catch (e) {
+        print('Error decoding email from token: $e');
+      }
     }
 
-    state = AuthState(checking: false, token: t, roles: roles);
+    state = AuthState(
+      checking: false,
+      token: t,
+      email: email,
+      userID: userID,
+      roles: roles
+    );
+
+    print('Bootstrap complete - Auth state: ${state.isAuthed}, roles: ${state.roles}');
   }
 
   Future<bool> login(String email, String password) async {
     try {
+      print('Login attempt for: $email');
       final api = ApiService(Dio());
       final responseList = await api.login(email, password);
 
       if (responseList.isEmpty || responseList[0].isEmpty) {
+        print('Login failed: Empty response');
         return false;
       }
 
       final token = responseList[0];
       final userID = responseList.length > 1 ? responseList[1] : '';
 
-      await _storage.write(key: 'auth_token', value: token);
-      await _storage.write(key: 'userID', value: userID);
+      print('Login successful, storing token and userID');
+      await _writeStorage('auth_token', token);
+      await _writeStorage('userID', userID);
       AuthTokenStore.token = token;
       AuthTokenStore.userID = userID;
 
       final roles = _extractRolesFromToken(token);
+      print('Setting auth state - isAuthed will be: ${token.isNotEmpty}, roles: $roles');
+
       state = AuthState(
           checking: false,
           token: token,
           email: email,
           userID: userID,
           roles: roles);
+
+      print('Auth state updated - isAuthed: ${state.isAuthed}, roles: ${state.roles}');
+
+      // Force a rebuild by notifying listeners again
+      Future.microtask(() {
+        if (mounted) {
+          state = state.copyWith(); // Trigger rebuild
+        }
+      });
+
       return true;
     } catch (e) {
+      print('Login error: $e');
       return false;
     }
   }
@@ -138,7 +209,7 @@ class AuthController extends StateNotifier<AuthState> {
         return false;
       }
 
-      await _storage.write(key: 'auth_token', value: token);
+      await _writeStorage('auth_token', token);
       AuthTokenStore.token = token;
 
       final roles = _extractRolesFromToken(token);
@@ -151,8 +222,10 @@ class AuthController extends StateNotifier<AuthState> {
   }
 
   Future<void> logout() async {
-    await _storage.delete(key: 'auth_token');
+    await _deleteStorage('auth_token');
+    await _deleteStorage('userID');
     AuthTokenStore.token = null;
+    AuthTokenStore.userID = null;
     state = const AuthState(checking: false, token: null, roles: []);
   }
 }

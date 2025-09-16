@@ -1,6 +1,8 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'config.dart';
 import 'auth_token_store.dart';
+import 'dart:html' as html show window;
 
 class DioClient {
   static Dio build() {
@@ -19,7 +21,13 @@ class DioClient {
 
     d.interceptors.add(InterceptorsWrapper(
       onRequest: (options, handler) {
-        final t = AuthTokenStore.token;
+        // Get token from localStorage for web or AuthTokenStore as fallback
+        String? t = AuthTokenStore.token;
+        if (kIsWeb && (t == null || t.isEmpty)) {
+          t = html.window.localStorage['auth_token'];
+          AuthTokenStore.token = t; // Sync with store
+        }
+
         if (t != null && t.isNotEmpty) {
           options.headers['Authorization'] = 'Bearer $t';
         }

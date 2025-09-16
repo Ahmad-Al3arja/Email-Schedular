@@ -34,72 +34,216 @@ namespace EmailSchedulerApi.Controllers
         [RequestSizeLimit(50_000_000)] // 50 MB example
         public async Task<IActionResult> UploadAttachment(int id, List<IFormFile> files)
         {
-            var job = await _db.Jobs.FindAsync(id);
-            if (job == null) return NotFound();
-
-            // ensure storage folder exists
-            var root = Path.Combine(_env.ContentRootPath, "Storage", "attachments", id.ToString());
-            Directory.CreateDirectory(root);
-
-            foreach (var file in files)
+            try
             {
-                if (file.Length <= 0) continue;
+                var job = await _db.Jobs.FindAsync(id);
+                if (job == null) return NotFound($"Job with ID {id} not found");
 
-                var safeName = Path.GetFileName(file.FileName);
-                var filePath = Path.Combine(root, $"{Guid.NewGuid()}_{safeName}");
-
-                await using (var stream = System.IO.File.Create(filePath))
-                    await file.CopyToAsync(stream);
-
-                _db.JobAttachments.Add(new JobAttachment
+                if (files == null || files.Count == 0)
                 {
-                    JobId = id,
-                    FileName = safeName,
-                    ContentType = file.ContentType,
-                    StoragePath = filePath,
-                    Length = file.Length
-                });
-            }
+                    return BadRequest("No files provided");
+                }
 
-            await _db.SaveChangesAsync();
-            return Ok();
+                // ensure storage folder exists
+                var root = Path.Combine(_env.ContentRootPath, "Storage", "attachments", id.ToString());
+                Directory.CreateDirectory(root);
+
+                foreach (var file in files)
+                {
+                    if (file.Length <= 0) continue;
+
+                    var safeName = Path.GetFileName(file.FileName);
+                    var filePath = Path.Combine(root, $"{Guid.NewGuid()}_{safeName}");
+
+                    await using (var stream = System.IO.File.Create(filePath))
+                        await file.CopyToAsync(stream);
+
+                    _db.JobAttachments.Add(new JobAttachment
+                    {
+                        JobId = id,
+                        FileName = safeName,
+                        ContentType = file.ContentType,
+                        StoragePath = filePath,
+                        Length = file.Length
+                    });
+                }
+
+                await _db.SaveChangesAsync();
+                return Ok();
+            }
+            catch (Exception ex)
+            {
+                // Log the exception for debugging
+                Console.WriteLine($"Error in UploadAttachment for job {id}: {ex.Message}");
+                Console.WriteLine($"Stack trace: {ex.StackTrace}");
+                return StatusCode(500, $"Internal server error: {ex.Message}");
+            }
         }
 
         // GET /api/jobs/{id}/attachments
         [HttpGet("{id:int}/attachments")]
         public async Task<IActionResult> ListAttachments(int id)
         {
-            var list = await _db.JobAttachments
-                .Where(a => a.JobId == id)
-                .Select(a => new
+            try
+            {
+                // Check if job exists first
+                var jobExists = await _db.Jobs.AnyAsync(j => j.Id == id);
+                if (!jobExists)
                 {
-                    a.Id,
-                    a.FileName,
-                    a.ContentType,
-                    a.Length
-                })
-                .ToListAsync();
+                    return NotFound($"Job with ID {id} not found");
+                }
 
-            return Ok(list);
+                var list = await _db.JobAttachments
+                    .Where(a => a.JobId == id)
+                    .Select(a => new
+                    {
+                        a.Id,
+                        a.FileName,
+                        a.ContentType,
+                        a.Length
+                    })
+                    .ToListAsync();
+
+                return Ok(list);
+            }
+            catch (Exception ex)
+            {
+                // Log the exception for debugging
+                Console.WriteLine($"Error in ListAttachments for job {id}: {ex.Message}");
+                Console.WriteLine($"Stack trace: {ex.StackTrace}");
+                return StatusCode(500, $"Internal server error: {ex.Message}");
+            }
+        }
+
+        // GET /api/jobs/{id}/attachments/{attId}/download
+        [HttpGet("{id:int}/attachments/{attId:int}/download")]
+        public async Task<IActionResult> DownloadAttachment(int id, int attId)
+        {
+            try
+            {
+                var att = await _db.JobAttachments.FirstOrDefaultAsync(a => a.Id == attId && a.JobId == id);
+                if (att == null) return NotFound($"Attachment with ID {attId} not found for job {id}");
+
+                if (!System.IO.File.Exists(att.StoragePath))
+                    return NotFound($"Attachment file not found on disk");
+
+                var fileBytes = await System.IO.File.ReadAllBytesAsync(att.StoragePath);
+                return File(fileBytes, att.ContentType ?? "application/octet-stream", att.FileName);
+            }
+            catch (Exception ex)
+            {
+                // Log the exception for debugging
+                Console.WriteLine($"Error in DownloadAttachment for job {id}, attachment {attId}: {ex.Message}");
+                Console.WriteLine($"Stack trace: {ex.StackTrace}");
+                return StatusCode(500, $"Internal server error: {ex.Message}");
+            }
         }
 
         // DELETE /api/jobs/{id}/attachments/{attId}
         [HttpDelete("{id:int}/attachments/{attId:int}")]
         public async Task<IActionResult> DeleteAttachment(int id, int attId)
         {
-            var att = await _db.JobAttachments.FirstOrDefaultAsync(a => a.Id == attId && a.JobId == id);
-            if (att == null) return NotFound();
+            try
+            {
+                var att = await _db.JobAttachments.FirstOrDefaultAsync(a => a.Id == attId && a.JobId == id);
+                if (att == null) return NotFound($"Attachment with ID {attId} not found for job {id}");
 
-            if (System.IO.File.Exists(att.StoragePath))
-                System.IO.File.Delete(att.StoragePath);
+                if (System.IO.File.Exists(att.StoragePath))
+                    System.IO.File.Delete(att.StoragePath);
 
-            _db.JobAttachments.Remove(att);
-            await _db.SaveChangesAsync();
-            return NoContent();
+                _db.JobAttachments.Remove(att);
+                await _db.SaveChangesAsync();
+                return NoContent();
+            }
+            catch (Exception ex)
+            {
+                // Log the exception for debugging
+                Console.WriteLine($"Error in DeleteAttachment for job {id}, attachment {attId}: {ex.Message}");
+                Console.WriteLine($"Stack trace: {ex.StackTrace}");
+                return StatusCode(500, $"Internal server error: {ex.Message}");
+            }
         }
 
 
 
+
+        // Test endpoint to check database and table existence
+        [HttpGet("test-db")]
+        public async Task<IActionResult> TestDatabase()
+        {
+            try
+            {
+                // Test basic database connection
+                var canConnect = await _db.Database.CanConnectAsync();
+                if (!canConnect)
+                {
+                    return StatusCode(500, "Cannot connect to database");
+                }
+
+                // Test if JobAttachments table exists
+                bool tableExists = false;
+                try
+                {
+                    await _db.Database.ExecuteSqlRawAsync("SELECT 1 FROM JobAttachments WHERE 1=0");
+                    tableExists = true;
+                }
+                catch
+                {
+                    tableExists = false;
+                }
+
+                // If table doesn't exist, create it
+                if (!tableExists)
+                {
+                    try
+                    {
+                        await _db.Database.ExecuteSqlRawAsync(@"
+                            CREATE TABLE [dbo].[JobAttachments] (
+                                [Id] int IDENTITY(1,1) NOT NULL,
+                                [JobId] int NOT NULL,
+                                [FileName] nvarchar(255) NOT NULL,
+                                [ContentType] nvarchar(255) NULL,
+                                [StoragePath] nvarchar(max) NOT NULL,
+                                [Length] bigint NOT NULL,
+                                CONSTRAINT [PK_JobAttachments] PRIMARY KEY ([Id]),
+                                CONSTRAINT [FK_JobAttachments_Jobs_JobId] FOREIGN KEY ([JobId]) REFERENCES [Jobs] ([Id]) ON DELETE CASCADE
+                            );
+                            CREATE INDEX [IX_JobAttachments_JobId] ON [JobAttachments] ([JobId]);
+                        ");
+                        tableExists = true;
+                    }
+                    catch (Exception createEx)
+                    {
+                        return StatusCode(500, new
+                        {
+                            Error = $"Failed to create JobAttachments table: {createEx.Message}",
+                            StackTrace = createEx.StackTrace,
+                            Message = "Table creation failed"
+                        });
+                    }
+                }
+                
+                // Test if we can query JobAttachments
+                var attachmentCount = await _db.JobAttachments.CountAsync();
+                
+                return Ok(new
+                {
+                    DatabaseConnected = canConnect,
+                    JobAttachmentsTableExists = tableExists,
+                    JobAttachmentsCount = attachmentCount,
+                    Message = "Database test successful"
+                });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, new
+                {
+                    Error = ex.Message,
+                    StackTrace = ex.StackTrace,
+                    Message = "Database test failed"
+                });
+            }
+        }
 
         [Authorize]
         [HttpGet]

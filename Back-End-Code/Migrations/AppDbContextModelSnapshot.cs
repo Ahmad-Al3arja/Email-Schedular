@@ -154,6 +154,40 @@ namespace EmailSchedulerApi.Migrations
                     b.ToTable("Jobs");
                 });
 
+            modelBuilder.Entity("EmailSchedulerApi.Models.JobAttachment", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("ContentType")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<int>("JobId")
+                        .HasColumnType("int");
+
+                    b.Property<long>("Length")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("StoragePath")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JobId");
+
+                    b.ToTable("JobAttachments");
+                });
+
             modelBuilder.Entity("EmailSchedulerApi.Models.SmtpAccount", b =>
                 {
                     b.Property<int>("Id")
@@ -343,6 +377,17 @@ namespace EmailSchedulerApi.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("EmailSchedulerApi.Models.JobAttachment", b =>
+                {
+                    b.HasOne("EmailSchedulerApi.Models.Job", "Job")
+                        .WithMany("Attachments")
+                        .HasForeignKey("JobId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Job");
+                });
+
             modelBuilder.Entity("EmailSchedulerApi.Models.SmtpAccount", b =>
                 {
                     b.HasOne("EmailSchedulerApi.Models.ApplicationUser", "User")
@@ -409,6 +454,11 @@ namespace EmailSchedulerApi.Migrations
                     b.Navigation("Jobs");
 
                     b.Navigation("SmtpAccounts");
+                });
+
+            modelBuilder.Entity("EmailSchedulerApi.Models.Job", b =>
+                {
+                    b.Navigation("Attachments");
                 });
 #pragma warning restore 612, 618
         }

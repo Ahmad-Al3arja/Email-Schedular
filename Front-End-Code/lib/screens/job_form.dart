@@ -45,15 +45,29 @@ class _JobFormScreenState extends ConsumerState<JobFormScreen> {
       _ccCtrl.text = j.ccAddrs.join(', ');
       _subjectCtrl.text = j.subject;
       _bodyCtrl.text = j.body;
-      _smtpAccountId = j.smtpAccountId;
       _maxRunsCtrl.text = j.maxRuns?.toString() ?? '';
       _enabled = j.enabled;
       _timezoneCtrl.text = j.timezone;
       _schedule = Map<String, dynamic>.from(j.schedule);
+      // Don't set _smtpAccountId here - wait for SMTP data to load first
     }
     // Schedule provider refresh after first frame to avoid modifying providers during build
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (mounted) await ref.read(smtpProvider.notifier).refresh();
+      if (mounted) {
+        await ref.read(smtpProvider.notifier).refresh();
+        // Set SMTP account ID after data is loaded
+        if (widget.existing != null) {
+          final smtpState = ref.read(smtpProvider);
+          smtpState.whenData((accounts) {
+            final accountExists = accounts.any((a) => a.id == widget.existing!.smtpAccountId);
+            if (accountExists && mounted) {
+              setState(() {
+                _smtpAccountId = widget.existing!.smtpAccountId;
+              });
+            }
+          });
+        }
+      }
     });
   }
 
@@ -105,11 +119,30 @@ class _JobFormScreenState extends ConsumerState<JobFormScreen> {
                   SizedBox(
                     width: 420,
                     child: DropdownButtonFormField<int>(
-                      value: _smtpAccountId,
+                      value: smtpState.when(
+                        loading: () => null,
+                        error: (_, __) => null,
+                        data: (accounts) {
+                          // Only return the value if it exists in the available accounts
+                          if (_smtpAccountId != null && accounts.any((a) => a.id == _smtpAccountId)) {
+                            return _smtpAccountId;
+                          }
+                          return null;
+                        },
+                      ),
                       items: smtpState.when(
                         loading: () => const [DropdownMenuItem(value: null, child: Text('Loading...'))],
-                        error: (e, _) => [DropdownMenuItem(value: null, child: Text('Error:'))],
-                        data: (rows) => rows.map((a) => DropdownMenuItem(value: a.id, child: Text('${a.id} • ${a.name}'))).toList(),
+                        error: (e, _) => [DropdownMenuItem(value: null, child: Text('Error loading accounts'))],
+                        data: (rows) {
+                          // Ensure unique values by using a Set to remove duplicates
+                          final uniqueRows = <int, dynamic>{};
+                          for (final account in rows) {
+                            uniqueRows[account.id] = account;
+                          }
+                          return uniqueRows.values
+                              .map((a) => DropdownMenuItem<int>(value: a.id, child: Text('${a.id} • ${a.name}')))
+                              .toList();
+                        },
                       ),
                       onChanged: (v) => setState(() => _smtpAccountId = v),
                       decoration: const InputDecoration(
@@ -202,9 +235,21 @@ class _JobFormScreenState extends ConsumerState<JobFormScreen> {
                     helperText: 'You can paste HTML here; it will be sent as-is.',
                   ),
                 ),
-                AttachmentUploadButton(jobId: widget.existing?.id ?? 0),
-                const SizedBox(height: 12),
-                AttachmentList(jobId: widget.existing?.id ?? 0),
+                if (widget.existing != null) ...[
+                  AttachmentUploadButton(jobId: widget.existing!.id),
+                  const SizedBox(height: 12),
+                  AttachmentList(jobId: widget.existing!.id),
+                ] else ...[
+                  const Card(
+                    child: Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text(
+                        'Attachments can be added after saving the job.',
+                        style: TextStyle(color: Colors.grey),
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
             const SizedBox(height: 16),
